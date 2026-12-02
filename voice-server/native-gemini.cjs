@@ -1,4 +1,5 @@
 'use strict';
+const freeGeminiKey=process.env.BAT_GEMINI_API_KEY;delete process.env.BAT_GEMINI_API_KEY;
 const fs=require('node:fs'),crypto=require('node:crypto'),vm=require('node:vm'),{spawn}=require('node:child_process');
 (async()=>{
  const revision=globalThis.BAT_VOICE_REVISION;if(!/^[a-f0-9]{40}$/.test(revision||''))throw Error('Verified revision required');
@@ -21,11 +22,11 @@ const fs=require('node:fs'),crypto=require('node:crypto'),vm=require('node:vm'),
  async function start(){
   if(running||starting)return;starting=true;const mine=++epoch;session=crypto.randomUUID();status('connecting','無料Geminiに接続中');
   try{
-   if(process.env.BAT_GEMINI_FREE_CONFIRMED!=='true'||!process.env.BAT_GEMINI_API_KEY)throw Error('無料枠の接続設定が必要です');
+   if(process.env.BAT_GEMINI_FREE_CONFIRMED!=='true'||!freeGeminiKey)throw Error('無料枠の接続設定が必要です');
    settings=(await req('GetPersistentData',{realm:'OBS_WEBSOCKET_DATA_REALM_PROFILE',slotName:'bat-voice-config-v1'})).slotValue||{};
    const notes=(await req('GetPersistentData',{realm:'OBS_WEBSOCKET_DATA_REALM_PROFILE',slotName:'bat-voice-conversation-memory-v1'})).slotValue;memory=BatVoiceMemory.sanitize(notes?.data||{});
    const d=policy.depths[settings.depth]||policy.depths.medium;
-   const socket=new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key='+encodeURIComponent(process.env.BAT_GEMINI_API_KEY));api=socket;
+   const socket=new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key='+encodeURIComponent(freeGeminiKey));api=socket;
    const ready=new Promise((resolve,reject)=>{
     readyTimer=setTimeout(()=>reject(Error('無料AI接続タイムアウト')),20000);
     socket.onopen=()=>socket.send(JSON.stringify(protocol.setup({freeTierConfirmed:true,instructions:policy.instructions+'\n'+d.instructions+'\n'+BatVoiceMemory.context(memory)+'\n日本語のみ。高く小さな可愛い、眠たくけだるい架空キャラクターの声で自然に話す。',voice:'Leda'})));
