@@ -2,7 +2,7 @@
 export const MODEL='gemini-3.8-live';
 export function setup({instructions,voice='Leda',freeTierConfirmed=false}={}){
  if(freeTierConfirmed!==true)throw Error('Free tier must be confirmed before connecting');
- return {setup:{model:'models/'+MODEL,generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:voice}}}},systemInstruction:{parts:[{text:String(instructions||'日本語で短く答える。')}]},inputAudioTranscription:{},outputAudioTranscription:{}}};
+ return {setup:{model:'models/'+MODEL,generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:voice}}}},systemInstruction:{parts:[{text:String(instructions||'日本語で短く答える。')}]},realtimeInputConfig:{activityHandling:'NO_INTERRUPTION',automaticActivityDetection:{startOfSpeechSensitivity:'START_SENSITIVITY_LOW',endOfSpeechSensitivity:'END_SENSITIVITY_LOW',prefixPaddingMs:300,silenceDurationMs:1200}},inputAudioTranscription:{},outputAudioTranscription:{}}};
 }
 export function audioInput(pcm){
  if(!Buffer.isBuffer(pcm)||!pcm.length||pcm.length%2||pcm.length>32000)throw Error('Invalid mono PCM16 audio chunk');
@@ -26,5 +26,14 @@ export function decode(message){
  }
  if(message.goAway)events.push({kind:'stop'});
  return events;
+}
+
+export class PlaybackGate{
+ constructor(){this.reset();}
+ reset(){this.tail=0;}
+ queue(samples,now){if(!Number.isInteger(samples)||samples<0)throw Error('Invalid output samples');if(!samples)return;this.tail=Math.max(now+350,this.tail)+samples/24;}
+ muted(now){return this.tail>0&&now<this.tail+550;}
+ remaining(now){return this.tail?Math.max(0,this.tail+550-now):0;}
+ filter(pcm,now){return this.muted(now)?Buffer.alloc(pcm.length):pcm;}
 }
 
