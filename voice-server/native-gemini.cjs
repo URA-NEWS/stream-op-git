@@ -8,15 +8,15 @@ const fs=require('node:fs'),crypto=require('node:crypto'),vm=require('node:vm'),
  const get=async url=>{const r=await fetch(url,{signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('Asset unavailable');return r.text();};
  const [protocolText,policyText,vendor,character,memoryText]=await Promise.all([get(root+'voice-server/gemini-live.mjs'),get(root+'voice-server/voice-policy.json'),get(asset+'vendor/soundtouch.js'),get(asset+'voice-character.js'),get(root+'avatar/voice-memory.js')]);
  const protocol=await import('data:text/javascript;base64,'+Buffer.from(protocolText).toString('base64')),policy=JSON.parse(policyText);
- vm.runInThisContext(vendor);vm.runInThisContext(character);vm.runInThisContext(memoryText);const dsp=new BatCharacterVoice();
+ vm.runInThisContext(vendor);vm.runInThisContext(character);vm.runInThisContext(memoryText);const dsp=new BatCharacterVoice(),playbackGate=new protocol.PlaybackGate();
  const config=JSON.parse(fs.readFileSync(process.env.APPDATA+'/obs-studio/plugin_config/obs-websocket/config.json','utf8'));
  const obs=new WebSocket('ws://127.0.0.1:'+config.server_port),pending=new Map(),id='bat-native-'+crypto.randomUUID();
- let sequence=0,session='',api=null,mic=null,heartbeat=null,stopTimer=null,state='off',starting=false,running=false,epoch=0,settings={},memory=BatVoiceMemory.empty(),chunks=Buffer.alloc(0),ignoreAudio=false,readyTimer=null;
+ let sequence=0,session='',api=null,mic=null,heartbeat=null,stopTimer=null,state='off',starting=false,running=false,epoch=0,settings={},memory=BatVoiceMemory.empty(),chunks=Buffer.alloc(0),ignoreAudio=false,readyTimer=null,listeningTimer=null;
  const req=(requestType,requestData={})=>new Promise((resolve,reject)=>{const requestId=String(++sequence),timer=setTimeout(()=>{pending.delete(requestId);reject(Error('OBS timeout'));},7000);pending.set(requestId,{resolve,reject,timer});obs.send(JSON.stringify({op:6,d:{requestType,requestId,requestData}}));});
  const send=data=>{const eventData={system:'bat-voice-v1',sender:id,session,...data};if(['engine-status','input-level','audio-reset'].includes(data.kind))req('CallVendorRequest',{vendorName:'obs-browser',requestType:'emit_event',requestData:{event_name:'bat-voice-display',event_data:eventData}}).catch(()=>{});return req('BroadcastCustomEvent',{eventData}).catch(()=>{});};
  function status(next,message){state=next;send({kind:'engine-status',state,prepared:true,message,provider:'gemini-free'});console.log(JSON.stringify({state,message}));}
- function reset(){dsp.reset();send({kind:'audio-reset'});}
- function emit(pcm){if(pcm?.length)send({kind:'audio',pcm:Buffer.from(pcm.buffer,pcm.byteOffset,pcm.byteLength).toString('base64')});}
+ function reset(){clearTimeout(listeningTimer);playbackGate.reset();dsp.reset();send({kind:'audio-reset'});}
+ function emit(pcm){if(!pcm?.length)return;playbackGate.queue(pcm.length,Date.now());for(let offset=0;offset<pcm.length;offset+=2400){const part=pcm.subarray(offset,offset+2400);send({kind:'audio',pcm:Buffer.from(part.buffer,part.byteOffset,part.byteLength).toString('base64')});}}
  function stop(message='AI OFF'){epoch++;starting=false;running=false;clearTimeout(stopTimer);clearTimeout(readyTimer);mic?.kill();mic=null;if(api){api.onclose=null;api.onerror=null;api.close();api=null;}chunks=Buffer.alloc(0);reset();status('off',message);}
  function ask(text){if(api?.readyState!==1||!running)return;ignoreAudio=false;api.send(JSON.stringify(protocol.textInput(text)));status('thinking','無料AIが考えています');}
  async function start(){
@@ -35,10 +35,10 @@ const fs=require('node:fs'),crypto=require('node:crypto'),vm=require('node:vm'),
      try{const raw=typeof event.data==='string'?event.data:await event.data.text();for(const item of protocol.decode(JSON.parse(raw))){
       if(item.kind==='ready'){clearTimeout(readyTimer);resolve();}
       if(item.kind==='error'){reject(Error('無料AI接続エラー '+item.code));stop(item.code===429?'無料枠の上限に達しました。有料へは切り替えません':'無料AI接続エラー '+item.code);}
-      if(item.kind==='reset'){ignoreAudio=false;reset();status('question','声を聞いています');}
-      if(item.kind==='input'){ignoreAudio=false;status('thinking','無料AIが考えています');}
+      if(item.kind==='reset'&&!playbackGate.muted(Date.now())){ignoreAudio=false;reset();status('question','声を聞いています');}
+      if(item.kind==='input'&&!playbackGate.muted(Date.now())){ignoreAudio=false;status('thinking','無料AIが考えています');}
       if(item.kind==='audio'&&!ignoreAudio){const b=item.pcm,pcm=new Int16Array(b.length/2);for(let i=0;i<pcm.length;i++)pcm[i]=b.readInt16LE(i*2);emit(dsp.push(pcm));if(state!=='speaking')status('speaking','無料AIが話しています');}
-      if(item.kind==='complete'){if(!ignoreAudio)emit(dsp.finish());status('listening','無料AI接続済み。話しかけてください');console.log(JSON.stringify({responseComplete:true}));}
+      if(item.kind==='complete'){if(!ignoreAudio)emit(dsp.finish());clearTimeout(listeningTimer);listeningTimer=setTimeout(()=>{if(mine===epoch&&running)status('listening','話しかけてください');},playbackGate.remaining(Date.now()));console.log(JSON.stringify({responseComplete:true,playbackRemainingMs:Math.round(playbackGate.remaining(Date.now()))}));}
       if(item.kind==='stop')stop('無料AIセッションが終了しました。再開はON');
      }}catch{reject(Error('無料AI音声処理エラー'));stop('無料AI音声処理エラー');}
     };
@@ -50,7 +50,7 @@ const fs=require('node:fs'),crypto=require('node:crypto'),vm=require('node:vm'),
    const device=process.env.BAT_COMICA_DEVICE||'マイク (2- Comica_EJoy D10 Pro TX)';
    mic=spawn('ffmpeg',['-hide_banner','-loglevel','error','-f','dshow','-i','audio='+device,'-ac','1','-ar','16000','-f','s16le','pipe:1'],{windowsHide:true,stdio:['ignore','pipe','pipe']});
    mic.stderr.on('data',()=>{});mic.on('error',()=>{if(mine===epoch)stop('Comicaマイクを開けません');});mic.on('exit',()=>{if(mine===epoch&&running)stop('Comicaマイクが切断されました');});
-   let meterAt=0;mic.stdout.on('data',chunk=>{if(!running||mine!==epoch||socket.readyState!==1)return;if(socket.bufferedAmount>262144)return stop('音声送信の遅延で停止');chunks=Buffer.concat([chunks,chunk]);while(chunks.length>=3200){const pcm=chunks.subarray(0,3200);chunks=chunks.subarray(3200);socket.send(JSON.stringify(protocol.audioInput(pcm)));if(Date.now()-meterAt>100){meterAt=Date.now();let power=0;for(let i=0;i<pcm.length;i+=2)power+=(pcm.readInt16LE(i)/32768)**2;send({kind:'input-level',level:Math.min(1,Math.sqrt(power/1600)*5)});}}});
+   let meterAt=0;mic.stdout.on('data',chunk=>{if(!running||mine!==epoch||socket.readyState!==1)return;if(socket.bufferedAmount>262144)return stop('音声送信の遅延で停止');chunks=Buffer.concat([chunks,chunk]);while(chunks.length>=3200){const pcm=chunks.subarray(0,3200);chunks=chunks.subarray(3200);socket.send(JSON.stringify(protocol.audioInput(playbackGate.filter(pcm,Date.now()))));if(Date.now()-meterAt>100){meterAt=Date.now();let power=0;for(let i=0;i<pcm.length;i+=2)power+=(pcm.readInt16LE(i)/32768)**2;send({kind:'input-level',level:Math.min(1,Math.sqrt(power/1600)*5)});}}});
    stopTimer=setTimeout(()=>stop('15分で自動OFF。再開はドックでON'),15*60000);status('listening','無料AIとComica接続済み。話しかけてください');
    if(process.argv.includes('--check'))setTimeout(()=>ask('接続テスト。「無料AIの声、届いてる？」とだけ日本語で言って。'),1000);
   }catch(e){if(mine===epoch)stop(e.message);}
