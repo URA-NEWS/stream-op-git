@@ -52,7 +52,7 @@ async function start(){
   settings.preferences=(await request('GetPersistentData',{realm:'OBS_WEBSOCKET_DATA_REALM_PROFILE',slotName:'bat-voice-preferences-v1'})).slotValue||{};
   const saved=(await request('GetPersistentData',{realm:'OBS_WEBSOCKET_DATA_REALM_PROFILE',slotName:'bat-voice-conversation-memory-v1'})).slotValue;memory=BatVoiceMemory.sanitize(saved?.data||{});memoryPending=null;historyItems.clear();userItems.clear();
   const keyText=fs.readFileSync('.env.local','utf8');brainKey=keyText.match(/^OPENAI_API_KEY\s*=\s*["']?([^\s"']+)/m)?.[1]||'';if(!brainKey.startsWith('sk-'))throw Error('このPCの会話用API設定を確認してください');
-  const endpoint=new URL(settings.endpoint);if(endpoint.origin!=='https://bat-stream-voice.onrender.com')throw Error('Invalid voice endpoint');
+  const endpoint=new URL(settings.endpoint);if(endpoint.origin!=='https://bat-stream-voice-qual.onrender.com')throw Error('Invalid voice endpoint');
   const r=await fetch(endpoint.origin+'/token',{method:'POST',headers:{Authorization:'Bearer '+settings.accessToken,'Content-Type':'application/json'},body:JSON.stringify({voice:'marin',depth:settings.depth||'medium'}),signal:AbortSignal.timeout(25000)});
   if(!r.ok)throw Error(r.status===429?'APIの利用上限・残高を確認してください':'AIサーバー接続エラー '+r.status);const token=await r.json();if(!/^ek_/.test(token.value))throw Error('Invalid ephemeral token');if(epoch!==generation)return;
   const socket=new WebSocket('wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini',['realtime','openai-insecure-api-key.'+token.value]);api=socket;
