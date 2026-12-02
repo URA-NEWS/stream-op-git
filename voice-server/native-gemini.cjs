@@ -8,7 +8,7 @@ const fs=require('node:fs'),crypto=require('node:crypto'),vm=require('node:vm'),
  const get=async url=>{const r=await fetch(url,{signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('Asset unavailable');return r.text();};
  const [protocolText,policyText,vendor,character,memoryText]=await Promise.all([get(root+'voice-server/gemini-live.mjs'),get(root+'voice-server/voice-policy.json'),get(asset+'vendor/soundtouch.js'),get(asset+'voice-character.js'),get(root+'avatar/voice-memory.js')]);
  const protocol=await import('data:text/javascript;base64,'+Buffer.from(protocolText).toString('base64')),policy=JSON.parse(policyText);
- vm.runInThisContext(vendor);vm.runInThisContext(character);vm.runInThisContext(memoryText);const dsp=new BatCharacterVoice(),playbackGate=new protocol.PlaybackGate();
+ vm.runInThisContext(vendor);vm.runInThisContext(character);vm.runInThisContext(memoryText);const dsp={reset(){},push(pcm){return pcm},finish(){return null}},playbackGate=new protocol.PlaybackGate();
  const config=JSON.parse(fs.readFileSync(process.env.APPDATA+'/obs-studio/plugin_config/obs-websocket/config.json','utf8'));
  const obs=new WebSocket('ws://127.0.0.1:'+config.server_port),pending=new Map(),id='bat-native-'+crypto.randomUUID();
  let sequence=0,session='',api=null,mic=null,heartbeat=null,stopTimer=null,state='off',starting=false,running=false,epoch=0,settings={},memory=BatVoiceMemory.empty(),chunks=Buffer.alloc(0),ignoreAudio=false,readyTimer=null,listeningTimer=null;
@@ -29,7 +29,7 @@ const fs=require('node:fs'),crypto=require('node:crypto'),vm=require('node:vm'),
    const socket=new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key='+encodeURIComponent(freeGeminiKey));api=socket;
    const ready=new Promise((resolve,reject)=>{
     readyTimer=setTimeout(()=>reject(Error('無料AI接続タイムアウト')),20000);
-    socket.onopen=()=>socket.send(JSON.stringify(protocol.setup({freeTierConfirmed:true,instructions:policy.instructions+'\n'+d.instructions+'\n'+BatVoiceMemory.context(memory)+'\n日本語のみ。高く小さな可愛い、眠たくけだるい架空キャラクターの声で自然に話す。',voice:'Leda'})));
+    socket.onopen=()=>socket.send(JSON.stringify(protocol.setup({freeTierConfirmed:true,instructions:policy.instructions+'\n'+d.instructions+'\n'+BatVoiceMemory.context(memory)+'\n日本語のみ。落ち着いた自然な若い女性の声で、少しけだるく話す。無理な高音、ささやき、声をつぶす演技はしない。',voice:'Leda'})));
     socket.onmessage=async event=>{
      if(mine!==epoch)return;
      try{const raw=typeof event.data==='string'?event.data:await event.data.text();for(const item of protocol.decode(JSON.parse(raw))){
