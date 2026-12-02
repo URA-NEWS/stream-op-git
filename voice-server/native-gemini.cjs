@@ -6,9 +6,9 @@ const fs=require('node:fs'),crypto=require('node:crypto'),vm=require('node:vm'),
  const root='https://raw.githubusercontent.com/URA-NEWS/stream-op-git/'+revision+'/';
  const asset='https://raw.githubusercontent.com/URA-NEWS/stream-op-git/708bd84c6ec9cf66e5cff0f123bf28ec573213a2/avatar/';
  const get=async url=>{const r=await fetch(url,{signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('Asset unavailable');return r.text();};
- const [protocolText,policyText,vendor,character,memoryText]=await Promise.all([get(root+'voice-server/gemini-live.mjs'),get(root+'voice-server/voice-policy.json'),get(asset+'vendor/soundtouch.js'),get(asset+'voice-character.js'),get(root+'avatar/voice-memory.js')]);
+ const [protocolText,policyText,vendor,character,memoryText,pitchSource]=await Promise.all([get(root+'voice-server/gemini-live.mjs'),get(root+'voice-server/voice-policy.json'),get(asset+'vendor/soundtouch.js'),get(asset+'voice-character.js'),get(root+'avatar/voice-memory.js'),get(root+'voice-server/streaming-pitch.cjs')]);
  const protocol=await import('data:text/javascript;base64,'+Buffer.from(protocolText).toString('base64')),policy=JSON.parse(policyText);
- vm.runInThisContext(vendor);vm.runInThisContext(character);vm.runInThisContext(memoryText);const dsp=new BatCharacterVoice(),playbackGate=new protocol.PlaybackGate();
+ vm.runInThisContext(vendor);vm.runInThisContext(character);vm.runInThisContext(memoryText);const pitchModule={exports:{}};new Function('require','module','exports',pitchSource)(require,pitchModule,pitchModule.exports);const playbackGate=new protocol.PlaybackGate(),dsp=new pitchModule.exports.StreamingPitch(pcm=>emit(pcm),message=>stop(message));
  const config=JSON.parse(fs.readFileSync(process.env.APPDATA+'/obs-studio/plugin_config/obs-websocket/config.json','utf8'));
  const obs=new WebSocket('ws://127.0.0.1:'+config.server_port),pending=new Map(),id='bat-native-'+crypto.randomUUID();
  let sequence=0,session='',api=null,mic=null,heartbeat=null,stopTimer=null,state='off',starting=false,running=false,epoch=0,settings={},memory=BatVoiceMemory.empty(),chunks=Buffer.alloc(0),ignoreAudio=false,readyTimer=null,listeningTimer=null,deadline=0,resumeHandle='',resumeAttempts=0,resumeTimer=null;
@@ -38,8 +38,8 @@ const fs=require('node:fs'),crypto=require('node:crypto'),vm=require('node:vm'),
       if(item.kind==='error'){reject(Error('無料AI接続エラー '+item.code));stop(item.code===429?'無料枠の上限に達しました。有料へは切り替えません':'無料AI接続エラー '+item.code);}
       if(item.kind==='reset'&&!playbackGate.muted(Date.now())){ignoreAudio=false;reset();status('question','声を聞いています');}
       if(item.kind==='input'&&!playbackGate.muted(Date.now())){ignoreAudio=false;status('thinking','無料AIが考えています');}
-      if(item.kind==='audio'&&!ignoreAudio){const b=item.pcm,pcm=new Int16Array(b.length/2);for(let i=0;i<pcm.length;i++)pcm[i]=b.readInt16LE(i*2);emit(dsp.push(pcm));if(state!=='speaking')status('speaking','無料AIが話しています');}
-      if(item.kind==='complete'){if(!ignoreAudio)emit(dsp.finish());clearTimeout(listeningTimer);listeningTimer=setTimeout(()=>{if(mine===epoch&&running)status('listening','話しかけてください');},playbackGate.remaining(Date.now()));console.log(JSON.stringify({responseComplete:true,playbackRemainingMs:Math.round(playbackGate.remaining(Date.now()))}));}
+      if(item.kind==='audio'&&!ignoreAudio){const b=item.pcm,pcm=new Int16Array(b.length/2);for(let i=0;i<pcm.length;i++)pcm[i]=b.readInt16LE(i*2);dsp.push(pcm);if(state!=='speaking')status('speaking','無料AIが話しています');}
+      if(item.kind==='complete'){if(!ignoreAudio)await dsp.finish();if(mine!==epoch||!running)return;clearTimeout(listeningTimer);listeningTimer=setTimeout(()=>{if(mine===epoch&&running)status('listening','話しかけてください');},playbackGate.remaining(Date.now()));console.log(JSON.stringify({responseComplete:true,playbackRemainingMs:Math.round(playbackGate.remaining(Date.now()))}));}
       if(item.kind==='expiring')console.log(JSON.stringify({sessionExpiryNotice:true,willResume:!!resumeHandle}));
      }}catch{reject(Error('無料AI音声処理エラー'));stop('無料AI音声処理エラー');}
     };
