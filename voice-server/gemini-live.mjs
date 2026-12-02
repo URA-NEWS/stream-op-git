@@ -1,8 +1,8 @@
 // Pure Gemini protocol adapter. No credentials, network calls or paid fallback.
 export const MODEL='gemini-3.8-live';
-export function setup({instructions,voice='Leda',freeTierConfirmed=false}={}){
+export function setup({instructions,voice='Leda',freeTierConfirmed=false,resumeHandle=''}={}){
  if(freeTierConfirmed!==true)throw Error('Free tier must be confirmed before connecting');
- return {setup:{model:'models/'+MODEL,generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:voice}}}},systemInstruction:{parts:[{text:String(instructions||'日本語で短く答える。')}]},realtimeInputConfig:{activityHandling:'NO_INTERRUPTION',automaticActivityDetection:{startOfSpeechSensitivity:'START_SENSITIVITY_LOW',endOfSpeechSensitivity:'END_SENSITIVITY_LOW',prefixPaddingMs:300,silenceDurationMs:1200}},inputAudioTranscription:{},outputAudioTranscription:{}}};
+ return {setup:{model:'models/'+MODEL,sessionResumption:resumeHandle?{handle:resumeHandle}:{},generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:voice}}}},systemInstruction:{parts:[{text:String(instructions||'日本語で短く答える。')}]},realtimeInputConfig:{activityHandling:'NO_INTERRUPTION',automaticActivityDetection:{startOfSpeechSensitivity:'START_SENSITIVITY_LOW',endOfSpeechSensitivity:'END_SENSITIVITY_LOW',prefixPaddingMs:300,silenceDurationMs:1200}},inputAudioTranscription:{},outputAudioTranscription:{}}};
 }
 export function audioInput(pcm){
  if(!Buffer.isBuffer(pcm)||!pcm.length||pcm.length%2||pcm.length>32000)throw Error('Invalid mono PCM16 audio chunk');
@@ -24,7 +24,7 @@ export function decode(message){
   if(content.outputTranscription?.text)events.push({kind:'output',text:content.outputTranscription.text});
   if(content.turnComplete)events.push({kind:'complete'});
  }
- if(message.goAway)events.push({kind:'stop'});
+ if(message.goAway)events.push({kind:'expiring'});if(message.sessionResumptionUpdate?.resumable&&typeof message.sessionResumptionUpdate.newHandle==='string')events.push({kind:'resume',handle:message.sessionResumptionUpdate.newHandle});
  return events;
 }
 
