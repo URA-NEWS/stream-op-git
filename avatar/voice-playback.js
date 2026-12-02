@@ -1,11 +1,11 @@
 'use strict';
-(()=>{let ctx=null,gain=null,tail=0,session='',volume=.55,epoch=0,underruns=0;const queued=new Set();
+(()=>{let ctx=null,gain=null,tail=0,session='',volume=.55,epoch=0,underruns=0,packets=0,lastPacketAt=0;const queued=new Set();
  function clear(){epoch++;for(const s of queued){try{s.stop();}catch{}}queued.clear();tail=0;}
  async function context(){if(!ctx){ctx=new AudioContext();gain=ctx.createGain();gain.gain.value=volume;gain.connect(ctx.destination);}await ctx.resume();return ctx;}
  const bus=new BatVoice.Bus(async d=>{
   if(d.kind==='audio-reset'){session=d.session;clear();}
   if(d.kind==='config'){volume=Math.max(0,Math.min(1,Number(d.volume)/100));if(gain)gain.gain.value=volume;}
-  if(d.kind==='audio'){
+  if(d.kind==='audio'){packets++;lastPacketAt=Date.now();
    if(typeof d.pcm!=='string'||d.pcm.length>131072)return;
    if(d.session!==session){session=d.session;clear();}
    const expected=epoch;
@@ -17,7 +17,7 @@
    }catch{bus.send({kind:'playback-status',ready:false,message:'OBSのAI音声出力を確認してください。'}).catch(()=>{});}
   }
  },async()=>{const cfg=await bus.config();volume=(Number(cfg.volume)||55)/100;await context().catch(()=>{});});
- setInterval(()=>{if(!bus.ready){clear();return;}bus.send({kind:'playback-status',ready:ctx?.state==='running'}).catch(()=>{});},2000);
+ setInterval(()=>{if(!bus.ready){clear();return;}bus.send({kind:'playback-status',ready:ctx?.state==='running',underruns,packets,queued:queued.size,bufferSeconds:Math.max(0,tail-(ctx?.currentTime||0)),lastPacketAgeMs:lastPacketAt?Date.now()-lastPacketAt:null,sampleRate:ctx?.sampleRate}).catch(()=>{});},2000);
  window.batVoicePlaybackDiagnostics=()=>({queued:queued.size,bufferSeconds:Math.max(0,tail-(ctx?.currentTime||0)),underruns});
 })();
 
