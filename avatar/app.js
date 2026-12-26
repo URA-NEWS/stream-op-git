@@ -94,7 +94,7 @@ async function installOBS(){
  await request('SetInputSettings',{inputName,inputSettings,overlay:true});const items=await request('GetSceneItemList',{sceneName});if(!items.sceneItems.some(i=>i.sourceName===inputName))await request('CreateSceneItem',{sceneName,sourceName:inputName,sceneItemEnabled:true});
  }else await request('CreateInput',{sceneName,inputName,inputKind:'browser_source',inputSettings,sceneItemEnabled:true});
  const special=await request('GetSpecialInputs');if(!special.mic1){const available=inputs.inputs.find(i=>/wasapi_input_capture|coreaudio_input_capture|pulse_input_capture/.test(i.inputKind));if(available){const items=await request('GetSceneItemList',{sceneName});if(!items.sceneItems.some(i=>i.sourceName===available.inputName))await request('CreateSceneItem',{sceneName,sourceName:available.inputName,sceneItemEnabled:true});cfg.mic=available.inputName;}else{await request('CreateInput',{sceneName,inputName:'キャラ用マイク',inputKind:'wasapi_input_capture',inputSettings:{device_id:'default',use_device_timing:false},sceneItemEnabled:true});cfg.mic='キャラ用マイク';}}
- await window.installBatPropScene(request,{sceneName,password,port,config:cfg,baseURL:location.href});await installFartSource(sceneName);await installVoiceAudioSource(sceneName);
+ await window.installBatPropScene(request,{sceneName,password,port,config:cfg,baseURL:location.href});await installFartSource(sceneName);
  const stream=await request('GetStreamStatus');if(!stream.outputActive)await request('SetCurrentProgramScene',{sceneName});
  setNotice('OBSにキャラを追加しました。話すと口が動きます。');
 }
