@@ -140,7 +140,7 @@ function centerOf(t){const w=t.width,h=t.height,al=t.alignment;let cx=t.position
 async function charStart(mode,above){if(CH.on)await charStop();try{const sc=(await reqP('GetCurrentProgramScene')).currentProgramSceneName||(await reqP('GetCurrentProgramScene')).sceneName;const items=(await reqP('GetSceneItemList',{sceneName:sc})).sceneItems;const it=items.find(x=>x.sourceName===(cfg.charSource||'BAT キャラ（ブラウザ）'));if(!it)return;
  const tr=(await reqP('GetSceneItemTransform',{sceneName:sc,sceneItemId:it.sceneItemId})).sceneItemTransform;CH.orig={};TK.forEach(k=>CH.orig[k]=tr[k]);const c=centerOf(tr);CH.c=c;CH.wh=[tr.width,tr.height];CH.id=it.sceneItemId;CH.scene=sc;CH.idx=it.sceneItemIndex;CH.mode=mode;CH.t0=performance.now();CH.on=true;
  try{localStorage.setItem(SYS+'-charorig',JSON.stringify({scene:sc,id:CH.id,idx:CH.idx,orig:CH.orig}))}catch{}
- const me=items.find(x=>x.sourceName===(cfg.selfSource||'BAT コメントゲージ'));const top=items.length-1;await reqP('SetSceneItemIndex',{sceneName:sc,sceneItemId:CH.id,sceneItemIndex:above?top:(me?Math.max(0,me.sceneItemIndex-(me.sceneItemIndex>CH.idx?1:0)):top)}).catch(()=>{});
+ const me=items.find(x=>x.sourceName===(cfg.selfSource||'BAT コメントゲージ'));const tl=items.find(x=>x.sourceName==='BAT コメントゲージ（文字）');const top=items.length-1;await reqP('SetSceneItemIndex',{sceneName:sc,sceneItemId:CH.id,sceneItemIndex:above?(tl?Math.max(0,tl.sceneItemIndex-(tl.sceneItemIndex>CH.idx?1:0)):top):(me?Math.max(0,me.sceneItemIndex-(me.sceneItemIndex>CH.idx?1:0)):top)}).catch(()=>{});
  CH.timer=setInterval(charTick,33)}catch(e){CH.on=false}}
 function charTick(){if(!CH.on)return;const t=(performance.now()-CH.t0)/1000,o=CH.orig,[w,h]=CH.wh;let cx=CH.c.cx,cy=CH.c.cy,m=1,rot=o.rotation||0;
  const ease=x=>x<0?0:x>1?1:1-Math.pow(1-x,3);
