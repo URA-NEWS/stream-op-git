@@ -131,7 +131,7 @@ function handleEvent(e){
  if(calibration)calibration.push(db);}
  }
  if(e.eventType==='CustomEvent'){
- const d=e.eventData.eventData||e.eventData;if(d?.system==='bat-voice-v1'){if(dock)window.dispatchEvent(new CustomEvent('bat-voice-event',{detail:d}));return;}if(!d||d.system!==system)return;
+ const d=e.eventData.eventData||e.eventData;if(d?.system==='bat-voice-v1'){if(dock)window.dispatchEvent(new CustomEvent('bat-voice-event',{detail:d}));return;}if(d?.system==='bat-gauge-v1'){if(dock)window.dispatchEvent(new CustomEvent('bat-gauge-status',{detail:d}));return;}if(!d||d.system!==system)return;
  if(d.kind==='sfx-error')setNotice('効果音の再生を確認できません。');
  if(d.kind==='settings'&&d.sender!==clientId){
  const prior=receivedSettings.get(d.sender)||0;
