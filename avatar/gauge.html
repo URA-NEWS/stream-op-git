@@ -68,7 +68,7 @@ function drawBat(c,x,y,s,flap,a){c.save();c.translate(x,y);c.globalAlpha=a;c.sha
 /* ---------- gauge ---------- */
 function gaugeRect(){const w=760,h=34,x=(W-w)/2,y=cfg.pos==='top'?70:H-90;return{x,y,w,h}}
 function rr(c,x,y,w,h,r){c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath()}
-function drawGauge(now){if(!cfg.show)return;const g=gaugeRect(),t=now/1000;showVal+=(Math.min(count,cfg.max)-showVal)*.12;const p=Math.max(0,Math.min(1,showVal/cfg.max));
+function drawGauge(now){if(!cfg.show||cfg.enabled===false)return;const g=gaugeRect(),t=now/1000;showVal+=(Math.min(count,cfg.max)-showVal)*.12;const p=Math.max(0,Math.min(1,showVal/cfg.max));
  ctx.save();ctx.fillStyle='rgba(10,12,18,.78)';rr(ctx,g.x-16,g.y-40,g.w+32,g.h+56,16);ctx.fill();ctx.strokeStyle='rgba(255,210,63,.55)';ctx.lineWidth=2;ctx.stroke();
  ctx.font='800 22px "Yu Gothic UI","Meiryo",sans-serif';ctx.fillStyle='#ffd23f';ctx.textBaseline='middle';ctx.fillText('コメントゲージ',g.x,g.y-20);
  ctx.textAlign='right';ctx.fillStyle='#fff';ctx.fillText(Math.min(count,cfg.max)+' / '+cfg.max,g.x+g.w,g.y-20);ctx.textAlign='left';
@@ -186,7 +186,7 @@ function frame(now){const dt=Math.min(.05,(now-last)/1000);last=now;ctx.clearRec
 let TL=null;
 requestAnimationFrame(frame);
 
-function add(n){if(fx)return;const before=count;count=Math.min(cfg.max,count+n);if(count!==before)sfx.tick();
+function add(n){if(fx||cfg.enabled===false)return;const before=count;count=Math.min(cfg.max,count+n);if(count!==before)sfx.tick();
  if(count>=cfg.max){startFX(3)}else if(count>=cfg.s2&&stage<2){stage=2;startFX(2)}else if(count>=cfg.s1&&stage<1){stage=1;startFX(1)}save()}
 function reset(){charStop();fx=null;count=0;stage=0;save()}
 
@@ -204,8 +204,8 @@ function connect(){ws=new WebSocket('ws://127.0.0.1:'+port);ws.onmessage=async e
  else if(m.op===2){if(!LAYER){status();charRecover()}}
  else if(m.op===7&&pend[m.d.requestId]){const p=pend[m.d.requestId];delete pend[m.d.requestId];m.d.requestStatus.result?p.res(m.d.responseData||{}):p.rej(new Error(m.d.requestStatus.comment||'err'))}
  else if(m.op===5&&m.d.eventType==='CustomEvent'){const d=m.d.eventData;if(!d||d.system!==SYS||d.kind==='status')return;if(LAYER){if(d.kind==='fg')TL={t:0,type:d.type};return}
-  if(d.kind==='config'){const prevPoll=cfg.server;cfg={...cfg,...d.cfg};if(cfg.server!==prevPoll)lastId=null;stage=count>=cfg.s2?2:count>=cfg.s1?1:0;save()}
-  if(d.kind==='sethome'&&d.home){try{localStorage.setItem(SYS+'-charhome',JSON.stringify(d.home))}catch{}}if(d.kind==='add')add(d.n||1);if(d.kind==='test'){if(d.stage===3){count=cfg.max;startFX(3,d.pattern)}else startFX(d.stage)}
+  if(d.kind==='config'){const prevPoll=cfg.server;cfg={...cfg,...d.cfg};if(cfg.enabled===false){charStop();fx=null;banner=null;P.length=0}if(cfg.server!==prevPoll)lastId=null;stage=count>=cfg.s2?2:count>=cfg.s1?1:0;save()}
+  if(d.kind==='sethome'&&d.home){try{localStorage.setItem(SYS+'-charhome',JSON.stringify(d.home))}catch{}}if(d.kind==='add')add(d.n||1);if(d.kind==='test'&&cfg.enabled!==false){if(d.stage===3){count=cfg.max;startFX(3,d.pattern)}else startFX(d.stage)}
   if(d.kind==='reset')reset();status()}};
  ws.onclose=()=>setTimeout(connect,3000)}
 connect();if(!LAYER)setInterval(status,5000);
